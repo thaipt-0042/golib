@@ -1,11 +1,31 @@
-// Command golib là CLI quản lý thư viện sách GoLib.
 package main
 
-import "fmt"
+import (
+	crand "crypto/rand"
+	"fmt"
+	"math/rand/v2"
 
-// version có thể ghi đè lúc build: go build -ldflags "-X main.version=0.2.0"
-var version = "0.1"
+	"github.com/thaipt-0042/golib/internal/catalog"
+)
+
+var version = initVersion()
+
+func initVersion() string {
+	fmt.Println("main: khởi tạo biến version")
+	return "v0.2"
+}
+
+func init() {
+	fmt.Println("main: init")
+}
 
 func main() {
-	fmt.Println(banner(version))
+	fmt.Println("main: GoLib", version)
+	catalog.Add("Go cơ bản")
+	catalog.Add("Cấu trúc dữ liệu")
+	fmt.Printf("Số đầu sách: %d – tối đa mượn: %d\n", catalog.Count(), catalog.MaxLoans)
+
+	// Hai package cùng tên "rand" -> dùng alias crand cho crypto/rand.
+	fmt.Println("math/rand/v2 IntN(100):", rand.IntN(100))
+	fmt.Println("len(crand.Text()):", len(crand.Text()))
 }
