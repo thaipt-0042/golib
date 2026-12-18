@@ -1,36 +1,88 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
 )
 
 func main() {
-	// Bài 1 (b): hằng và iota
-	fmt.Println(catalog.Fiction, catalog.Tech)      // 0 3
-	fmt.Println(catalog.MaxLoans, catalog.LoanDays) // 3 14
+	fmt.Println("GoLib v0.1")
+	books := []catalog.Book{
+		{ISBN: "9786041000001", Title: "Dế Mèn phiêu lưu ký", Copies: 2, Available: 2},
+		{ISBN: "9786041000002", Title: "Số Đỏ", Copies: 1, Available: 0},
+		{ISBN: "9786041000003", Title: "Tắt đèn", Copies: 3, Available: 1},
+	}
 
-	// Bài 2 (d): hàm tính phí
-	fmt.Println(catalog.TotalFine())              // 0
-	fmt.Println(catalog.TotalFine(5_000, 15_000)) // 20000
-	fmt.Println(catalog.FeeInfo(25))              // 100000 true
+	sc := bufio.NewScanner(os.Stdin)
+loop:
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) == 0 {
+			continue // dòng trống: bỏ qua
+		}
+		switch cmd := fields[0]; cmd {
+		case "list":
+			// Bài 3: dùng iterator Indexed
+			for n, title := range catalog.Indexed(books) {
+				b := books[n-1]
+				fmt.Printf("%d. %s [%s] còn %d/%d\n", n, title, b.ISBN, b.Available, b.Copies)
+			}
+		case "shelf":
+			for b := range catalog.OnShelf(books) {
+				fmt.Printf("%s (còn %d)\n", b.Title, b.Available)
+			}
+		case "borrow", "return":
+			if len(fields) < 2 {
+				fmt.Println("thiếu ISBN")
+				break // chỉ thoát switch, vòng for vẫn chạy
+			}
+			i := findISBN(books, fields[1])
+			if i < 0 {
+				fmt.Println("không tìm thấy:", fields[1])
+				break
+			}
+			b := &books[i] // con trỏ tới phần tử để sửa trực tiếp
+			if cmd == "borrow" {
+				if b.Available == 0 {
+					fmt.Println("hết sách:", b.Title)
+					break
+				}
+				b.Available--
+				fmt.Println("đã mượn:", b.Title)
+			} else {
+				b.Available = min(b.Available+1, b.Copies)
+				fmt.Println("đã trả:", b.Title)
+			}
+		case "fees":
+			for d := range 26 {
+				if d%5 != 0 {
+					continue
+				}
+				fmt.Printf("%d ngày: %d đ\n", d, catalog.LateFee(d))
+			}
+		case "quit":
+			break loop // thoát hẳn vòng for
+		default:
+			fmt.Printf("lệnh không hợp lệ: %q\n", cmd)
+		}
+	}
+	if err := sc.Err(); err != nil { // nil nếu chỉ là EOF
+		fmt.Fprintln(os.Stderr, "lỗi đọc:", err)
+		os.Exit(1)
+	}
+	fmt.Println("tạm biệt")
+}
 
-	// Bài 3 (c): closure sinh ID — hai bộ sinh có biến next riêng
-	nextID := catalog.NewIDGen(1)
-	fmt.Println(nextID(), nextID(), nextID()) // 1 2 3
-	other := catalog.NewIDGen(100)
-	fmt.Println(other(), nextID()) // 100 4
-
-	// Bài 3 (c): mượn/trả qua con trỏ
-	avail := 1
-	fmt.Println(catalog.Borrow(&avail), avail) // true 0
-	fmt.Println(catalog.Borrow(&avail), avail) // false 0
-	catalog.Return(&avail, 1)
-	catalog.Return(&avail, 1)
-	fmt.Println(avail) // 1 (không vượt copies)
-
-	// Bài 3 (e): phiên bản truyền tham trị không sửa được avail của main
-	catalog.BorrowByValue(avail)
-	fmt.Println("sau BorrowByValue:", avail) // vẫn 1
+// findISBN trả vị trí sách có ISBN tương ứng, -1 nếu không có.
+func findISBN(books []catalog.Book, isbn string) int {
+	for i, b := range books {
+		if b.ISBN == isbn {
+			return i
+		}
+	}
+	return -1
 }

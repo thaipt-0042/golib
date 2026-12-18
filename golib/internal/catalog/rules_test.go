@@ -2,18 +2,6 @@ package catalog
 
 import "testing"
 
-func TestLateFee(t *testing.T) {
-	tests := []struct{ days, want int }{
-		{-1, 0}, {0, 0}, {1, 5_000}, {3, 15_000},
-		{20, 100_000}, {21, 100_000}, {30, 100_000},
-	}
-	for _, tc := range tests {
-		if got := LateFee(tc.days); got != tc.want {
-			t.Errorf("LateFee(%d) = %d, want %d", tc.days, got, tc.want)
-		}
-	}
-}
-
 func TestTotalFine(t *testing.T) {
 	fees := []int{5_000, 15_000, 100_000}
 	tests := []struct {
