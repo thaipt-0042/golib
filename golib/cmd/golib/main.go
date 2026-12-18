@@ -7,15 +7,25 @@ import (
 	"strings"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
+	"github.com/thaipt-0042/golib/internal/store"
 )
 
 func main() {
 	fmt.Println("GoLib v0.1")
 	books := []catalog.Book{
-		{ISBN: "9786041000001", Title: "Dế Mèn phiêu lưu ký", Copies: 2, Available: 2},
-		{ISBN: "9786041000002", Title: "Số Đỏ", Copies: 1, Available: 0},
-		{ISBN: "9786041000003", Title: "Tắt đèn", Copies: 3, Available: 1},
+		{ISBN: "9786041000001", Title: "Dế Mèn phiêu lưu ký", Year: 1941, Copies: 2, Available: 2},
+		{ISBN: "9786041000002", Title: "Số Đỏ", Year: 1936, Copies: 1, Available: 0},
+		{ISBN: "9786041000003", Title: "Tắt đèn", Year: 1939, Copies: 3, Available: 1},
 	}
+
+	// Bài 2: kho generic theo khoá ISBN và theo ID bạn đọc
+	bookRepo := store.NewRepo[string, catalog.Book]()
+	for _, b := range books {
+		bookRepo.Put(b.ISBN, b)
+	}
+	memberRepo := store.NewRepo[int, catalog.Member]()
+	memberRepo.Put(1, catalog.Member{ID: 1, Name: "An"})
+	memberRepo.Put(2, catalog.Member{ID: 2, Name: "Bình"})
 
 	sc := bufio.NewScanner(os.Stdin)
 loop:
@@ -56,6 +66,19 @@ loop:
 			} else {
 				b.Available = min(b.Available+1, b.Copies)
 				fmt.Println("đã trả:", b.Title)
+			}
+		case "titles":
+			// Bài 1: Filter + Map
+			onShelf := catalog.Filter(books, func(b catalog.Book) bool { return b.Available > 0 })
+			fmt.Println(catalog.Map(onShelf, func(b catalog.Book) string { return b.Title }))
+		case "newest":
+			years := catalog.Map(books, func(b catalog.Book) int { return b.Year })
+			if y, ok := catalog.MaxOf(years); ok {
+				fmt.Println("năm xuất bản mới nhất:", y)
+			}
+		case "repo":
+			if b, ok := bookRepo.Get("9786041000003"); ok {
+				fmt.Println(b.Title, ok, bookRepo.Len(), memberRepo.Len())
 			}
 		case "fees":
 			for d := range 26 {
