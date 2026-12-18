@@ -1,16 +1,8 @@
+// Package catalog chứa kiểu và quy tắc nghiệp vụ của GoLib.
 package catalog
-
-import "fmt"
-
-// MaxLoans là số sách tối đa một bạn đọc được mượn (exported).
-const MaxLoans = 3
 
 // titles là danh sách đầu sách (unexported).
 var titles []string
-
-func init() {
-	fmt.Println("catalog: init")
-}
 
 // Add thêm một đầu sách (exported).
 func Add(t string) {
