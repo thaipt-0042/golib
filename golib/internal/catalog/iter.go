@@ -2,8 +2,8 @@ package catalog
 
 import "iter"
 
-// OnShelf duyệt các sách còn trên kệ (Available > 0), không tạo slice mới.
-func OnShelf(books []Book) iter.Seq[Book] {
+// OnShelfSeq duyệt các sách còn trên kệ (Available > 0), không tạo slice mới.
+func OnShelfSeq(books []Book) iter.Seq[Book] {
 	return func(yield func(Book) bool) {
 		for _, b := range books {
 			if b.Available == 0 {

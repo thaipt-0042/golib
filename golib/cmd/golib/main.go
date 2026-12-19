@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
@@ -12,11 +14,7 @@ import (
 
 func main() {
 	fmt.Println("GoLib v0.1")
-	books := []catalog.Book{
-		{ISBN: "9786041000001", Title: "Dế Mèn phiêu lưu ký", Year: 1941, Copies: 2, Available: 2},
-		{ISBN: "9786041000002", Title: "Số Đỏ", Year: 1936, Copies: 1, Available: 0},
-		{ISBN: "9786041000003", Title: "Tắt đèn", Year: 1939, Copies: 3, Available: 1},
-	}
+	books := catalog.SampleBooks()
 
 	// Bài 2: kho generic theo khoá ISBN và theo ID bạn đọc
 	bookRepo := store.NewRepo[string, catalog.Book]()
@@ -42,7 +40,7 @@ loop:
 				fmt.Printf("%d. %s [%s] còn %d/%d\n", n, title, b.ISBN, b.Available, b.Copies)
 			}
 		case "shelf":
-			for b := range catalog.OnShelf(books) {
+			for b := range catalog.OnShelfSeq(books) {
 				fmt.Printf("%s (còn %d)\n", b.Title, b.Available)
 			}
 		case "borrow", "return":
@@ -80,6 +78,16 @@ loop:
 			if b, ok := bookRepo.Get("9786041000003"); ok {
 				fmt.Println(b.Title, ok, bookRepo.Len(), memberRepo.Len())
 			}
+		case "report":
+			// Bài 6: thống kê theo thể loại, thứ tự Genre tăng dần (ổn định giữa các lần chạy)
+			c := catalog.NewCatalog()
+			for _, b := range books {
+				_ = c.Add(b)
+			}
+			counts := c.CountByGenre()
+			for _, g := range slices.Sorted(maps.Keys(counts)) {
+				fmt.Printf("%s: %d\n", genreName(g), counts[g])
+			}
 		case "fees":
 			for d := range 26 {
 				if d%5 != 0 {
@@ -108,4 +116,20 @@ func findISBN(books []catalog.Book, isbn string) int {
 		}
 	}
 	return -1
+}
+
+// genreName đổi Genre sang tên hiển thị.
+func genreName(g catalog.Genre) string {
+	switch g {
+	case catalog.Fiction:
+		return "Fiction"
+	case catalog.Science:
+		return "Science"
+	case catalog.History:
+		return "History"
+	case catalog.Tech:
+		return "Tech"
+	default:
+		return "Unknown"
+	}
 }

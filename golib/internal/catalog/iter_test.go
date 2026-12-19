@@ -11,9 +11,9 @@ var sampleBooks = []Book{
 	{ISBN: "9786041000003", Title: "Tắt đèn", Copies: 3, Available: 1},
 }
 
-func TestOnShelfCollect(t *testing.T) {
+func TestOnShelfSeqCollect(t *testing.T) {
 	var titles []string
-	for _, b := range slices.Collect(OnShelf(sampleBooks)) {
+	for _, b := range slices.Collect(OnShelfSeq(sampleBooks)) {
 		titles = append(titles, b.Title)
 	}
 	t.Logf("Collect: %v", titles)
@@ -22,9 +22,9 @@ func TestOnShelfCollect(t *testing.T) {
 	}
 }
 
-func TestOnShelfBreak(t *testing.T) {
+func TestOnShelfSeqBreak(t *testing.T) {
 	runs := 0
-	for range OnShelf(sampleBooks) {
+	for range OnShelfSeq(sampleBooks) {
 		runs++
 		break // yield trả false: OnShelf phải return ngay
 	}
