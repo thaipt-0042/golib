@@ -13,6 +13,7 @@ import (
 )
 
 func main() {
+	demo()
 	fmt.Println("GoLib v0.1")
 	books := catalog.SampleBooks()
 
