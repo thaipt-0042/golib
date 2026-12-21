@@ -51,3 +51,9 @@ func (l *Library) Return(bookID, memberID int) error {
 	b.Return()
 	return nil
 }
+
+// Add đưa thêm một sách vào thư viện.
+func (l *Library) Add(b *Book) { l.books[b.ID] = b }
+
+// Book trả con trỏ tới sách theo ID (nil nếu không có).
+func (l *Library) Book(id int) *Book { return l.books[id] }

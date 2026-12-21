@@ -55,3 +55,13 @@ func (b *Book) Return() {
 		b.Available++
 	}
 }
+
+// ParseGenre đổi tên thể loại (như Genre.String) về Genre.
+func ParseGenre(s string) (Genre, error) {
+	for g := Fiction; g <= Tech; g++ {
+		if g.String() == s {
+			return g, nil
+		}
+	}
+	return 0, fmt.Errorf("thể loại %q không hợp lệ", s)
+}

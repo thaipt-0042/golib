@@ -4,41 +4,24 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
+	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/thaipt-0042/golib/internal/catalog"
+	"github.com/thaipt-0042/golib/internal/store"
 )
 
 func main() {
-	// Lệnh dòng lệnh một lần (Bài 9): import / channels / pipeline
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "import":
-			runImport(os.Args[2:])
-			return
-		case "channels":
-			runChannels()
-			return
-		case "pipeline":
-			runPipeline()
-			return
-		case "demo":
-			demo() // phần kiểm chứng của Bài 8
-			return
-		}
+	if len(os.Args) > 1 && runOnce(os.Args[1], os.Args[2:]) {
+		return
 	}
-	fmt.Println("GoLib v0.1")
-	books := catalog.SampleBooks()
-	ptrs := make([]*catalog.Book, len(books))
-	for i := range books {
-		ptrs[i] = &books[i] // Library sửa trực tiếp phần tử trong books
+	a, err := loadApp(filepath.Join(dataDir, "books.csv"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nạp catalog:", err)
+		os.Exit(1)
 	}
-	lib := catalog.NewLibrary(ptrs...)
-
+	fmt.Println("GoLib v0.10")
 	sc := bufio.NewScanner(os.Stdin)
 loop:
 	for sc.Scan() {
@@ -46,48 +29,28 @@ loop:
 		if len(fields) == 0 {
 			continue
 		}
-		switch cmd := fields[0]; cmd {
+		switch cmd, args := fields[0], fields[1:]; cmd {
 		case "list":
-			for n, title := range catalog.Indexed(books) {
-				b := books[n-1]
-				fmt.Printf("%d. %s [id=%d] còn %d/%d\n", n, title, b.ID, b.Available, b.Copies)
+			a.list()
+		case "add":
+			a.add(args)
+		case "report":
+			a.report()
+		case "import":
+			if len(args) != 1 {
+				fmt.Println("cú pháp: import <thư mục hoặc file trong data/>")
+				break
 			}
-		case "shelf":
-			for b := range catalog.OnShelfSeq(books) {
-				fmt.Printf("%s (còn %d)\n", b.Title, b.Available)
+			if err := a.importCmd(args[0]); err != nil {
+				fmt.Println("lỗi nhập:", err)
 			}
 		case "borrow", "return":
-			// borrow <bookID> [memberID] — memberID mặc định là 1
-			if len(fields) < 2 {
-				fmt.Println("cú pháp:", cmd, "<bookID> [memberID]")
+			bookID, memberID, err := parseIDs(args)
+			if err != nil {
+				fmt.Println(err)
 				break
 			}
-			bookID, err1 := strconv.Atoi(fields[1])
-			memberID, err2 := 1, error(nil)
-			if len(fields) > 2 {
-				memberID, err2 = strconv.Atoi(fields[2])
-			}
-			if err := errors.Join(err1, err2); err != nil {
-				fmt.Println("ID không hợp lệ:", err)
-				break
-			}
-			handleLoan(lib, cmd, bookID, memberID)
-		case "report":
-			c := catalog.NewCatalog()
-			for _, b := range books {
-				_ = c.Add(b)
-			}
-			counts := c.CountByGenre()
-			for _, g := range slices.Sorted(maps.Keys(counts)) {
-				fmt.Printf("%v: %d\n", g, counts[g])
-			}
-		case "fees":
-			for d := range 26 {
-				if d%5 != 0 {
-					continue
-				}
-				fmt.Printf("%d ngày: %d đ\n", d, catalog.LateFee(d))
-			}
+			a.loan(cmd, bookID, memberID)
 		case "quit":
 			break loop
 		default:
@@ -96,42 +59,70 @@ loop:
 	}
 	if err := sc.Err(); err != nil {
 		fmt.Fprintln(os.Stderr, "lỗi đọc:", err)
+	}
+	if err := a.save(); err != nil { // lưu khi thoát (quit hoặc hết input)
+		fmt.Fprintln(os.Stderr, "lưu catalog:", err)
 		os.Exit(1)
 	}
-	fmt.Println("tạm biệt")
+	fmt.Println("đã lưu", a.path, "- tạm biệt")
 }
 
-// handleLoan gọi Library và ánh xạ lỗi sang thông báo tiếng Việt.
-func handleLoan(lib *catalog.Library, cmd string, bookID, memberID int) {
-	var err error
-	if cmd == "borrow" {
-		err = lib.Borrow(bookID, memberID)
-	} else {
-		err = lib.Return(bookID, memberID)
-	}
-	if err == nil {
-		if cmd == "borrow" {
-			fmt.Printf("đã mượn: book=%d member=%d\n", bookID, memberID)
-		} else {
-			fmt.Printf("đã trả: book=%d member=%d\n", bookID, memberID)
+// runOnce xử lý lệnh truyền qua đối số (golib init, golib import data/import, ...).
+func runOnce(cmd string, args []string) bool {
+	switch cmd {
+	case "init":
+		path, err := store.InitData(dataDir)
+		switch {
+		case errors.Is(err, store.ErrDataExists):
+			fmt.Println(path, "đã tồn tại, bỏ qua")
+		case err != nil:
+			fmt.Fprintln(os.Stderr, "init:", err)
+			os.Exit(1)
+		default:
+			fmt.Println("đã tạo", path, "từ dữ liệu mẫu")
 		}
-		return
-	}
-	err = fmt.Errorf("cli: %w", err) // bọc thêm một lớp
-
-	// Bài 1: phân loại bằng errors.Is (sau này ánh xạ sang mã HTTP)
-	switch {
-	case errors.Is(err, catalog.ErrNotFound):
-		fmt.Println("Không tìm thấy sách") // HTTP 404
-	case errors.Is(err, catalog.ErrNoCopies):
-		fmt.Println("Không thể mượn: sách đã hết bản") // HTTP 409
-	case errors.Is(err, catalog.ErrLimitReached):
-		fmt.Printf("Không thể mượn: bạn đọc đã mượn đủ %d cuốn\n", catalog.MaxLoans) // HTTP 409
+	case "import":
+		if len(args) != 1 {
+			fmt.Fprintln(os.Stderr, "cú pháp: golib import <thư mục hoặc file trong data/>")
+			os.Exit(2)
+		}
+		a, err := loadApp(filepath.Join(dataDir, "books.csv"))
+		if err == nil {
+			err = a.importCmd(args[0])
+		}
+		if err == nil {
+			err = a.save()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "lỗi nhập:", err)
+			os.Exit(1)
+		}
+	case "import-sim": // Bài 9: nhập giả lập đồng thời (đổi tên từ "import")
+		runImport(args)
+	case "channels":
+		runChannels()
+	case "pipeline":
+		runPipeline()
+	case "demo":
+		demo()
 	default:
-		fmt.Println("Lỗi hệ thống:", err) // HTTP 500
+		return false
 	}
-	// Bài 4: lấy ngữ cảnh bằng errors.AsType
-	if le, ok := errors.AsType[*catalog.LoanError](err); ok {
-		fmt.Printf("thao tác %s sách %d thất bại (%v)\n", le.Op, le.BookID, err)
+	return true
+}
+
+func parseIDs(args []string) (bookID, memberID int, err error) {
+	if len(args) < 1 {
+		return 0, 0, errors.New("cú pháp: borrow|return <bookID> [memberID]")
 	}
+	memberID = 1
+	bookID, err1 := strconv.Atoi(args[0])
+	var err2 error
+	if len(args) > 1 {
+		memberID, err2 = strconv.Atoi(args[1])
+	}
+	if err := errors.Join(err1, err2); err != nil {
+		return 0, 0, fmt.Errorf("ID không hợp lệ: %w", err)
+	}
+	return bookID, memberID, nil
 }

@@ -22,9 +22,12 @@ func NewMemoryStore() *MemoryStore {
 }
 
 // Add gán ID mới cho sách và lưu lại.
+// Sách đã có ID (> 0, ví dụ nạp từ file) giữ nguyên ID đó.
 func (s *MemoryStore) Add(b catalog.Book) int {
-	b.ID = s.nextID
-	s.nextID++
+	if b.ID <= 0 {
+		b.ID = s.nextID
+	}
+	s.nextID = max(s.nextID, b.ID+1)
 	s.books[b.ID] = b
 	return b.ID
 }
