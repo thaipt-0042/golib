@@ -14,7 +14,23 @@ import (
 )
 
 func main() {
-	demo()
+	// Lệnh dòng lệnh một lần (Bài 9): import / channels / pipeline
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "import":
+			runImport(os.Args[2:])
+			return
+		case "channels":
+			runChannels()
+			return
+		case "pipeline":
+			runPipeline()
+			return
+		case "demo":
+			demo() // phần kiểm chứng của Bài 8
+			return
+		}
+	}
 	fmt.Println("GoLib v0.1")
 	books := catalog.SampleBooks()
 	ptrs := make([]*catalog.Book, len(books))
