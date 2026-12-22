@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thaipt-0042/golib/internal/apiclient"
 	"github.com/thaipt-0042/golib/internal/catalog"
 	"github.com/thaipt-0042/golib/internal/remind"
 	"github.com/thaipt-0042/golib/internal/store"
@@ -168,6 +169,19 @@ func runOnce(cmd string, args []string) bool {
 			fmt.Fprintln(os.Stderr, "lỗi nhập:", err)
 			os.Exit(1)
 		}
+	case "remote-list": // Bài 12: golib remote-list --api http://localhost:8080
+		fs := flag.NewFlagSet("remote-list", flag.ExitOnError)
+		api := fs.String("api", "http://localhost:8080", "địa chỉ golib-api")
+		fs.Parse(args)
+		books, err := apiclient.ListBooks(*api)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "remote-list:", err)
+			os.Exit(1)
+		}
+		for _, b := range books {
+			fmt.Printf("#%d %s (còn %d)\n", b.ID, b.Title, b.Available)
+		}
+		fmt.Printf("tổng %d sách\n", len(books))
 	case "import-sim": // Bài 9: nhập giả lập đồng thời (đổi tên từ "import")
 		runImport(args)
 	case "channels":
