@@ -3,22 +3,27 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
+	"github.com/thaipt-0042/golib/internal/remind"
 	"github.com/thaipt-0042/golib/internal/store"
 )
 
 const dataDir = "data"
 
-// app giữ trạng thái CLI: catalog nạp từ data/books.csv vào MemoryStore (Bài 7).
+// app giữ trạng thái CLI: catalog nạp từ data/books.csv vào MemoryStore (Bài 7),
+// phiếu mượn nạp từ data/loans.csv vào Library (Bài 8, 11).
 type app struct {
-	path string
-	st   *store.MemoryStore
-	lib  *catalog.Library // quy tắc mượn/trả (Bài 8)
+	path      string
+	loansPath string
+	st        *store.MemoryStore
+	lib       *catalog.Library
 }
 
 // loadApp nạp catalog; file chưa có thì bắt đầu với catalog rỗng.
@@ -27,23 +32,24 @@ func loadApp(path string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &app{path: path, st: store.NewMemoryStore(), lib: catalog.NewLibrary()}
+	a := &app{path: path, loansPath: filepath.Join(filepath.Dir(path), "loans.csv"),
+		st: store.NewMemoryStore(), lib: catalog.NewLibrary()}
 	for _, b := range books {
 		a.st.Add(b)
 	}
 	a.syncLibrary()
+	loans, err := store.LoadLoans(a.loansPath)
+	if err != nil {
+		return nil, err
+	}
+	a.lib.LoadLoans(loans)
 	return a, nil
 }
 
 // syncLibrary đưa sách trong kho sang Library (giữ bộ đếm mượn của Library).
 func (a *app) syncLibrary() {
 	for _, b := range a.st.List() {
-		if p := a.lib.Book(b.ID); p != nil {
-			*p = b
-			continue
-		}
-		bb := b
-		a.lib.Add(&bb)
+		a.lib.SetBook(b)
 	}
 }
 
@@ -52,7 +58,10 @@ func (a *app) save() error {
 	if err := os.MkdirAll(filepath.Dir(a.path), 0o755); err != nil {
 		return err
 	}
-	return store.SaveFile(a.path, a.st.List())
+	if err := store.SaveFile(a.path, a.st.List()); err != nil {
+		return err
+	}
+	return store.SaveLoans(a.loansPath, a.lib.Loans())
 }
 
 func (a *app) list() {
@@ -104,17 +113,32 @@ func (a *app) importCmd(name string) error {
 	return nil
 }
 
-// loan mượn/trả theo bookID qua Library rồi ghi lại vào kho.
-func (a *app) loan(cmd string, bookID, memberID int) {
-	var err error
+// loan mượn/trả theo bookID tại thời điểm at, in phiếu với ngày 02/01/2006 và giờ 15:04.
+func (a *app) loan(cmd string, bookID, memberID int, at time.Time) {
+	var (
+		ln  catalog.Loan
+		err error
+	)
 	if cmd == "borrow" {
-		err = a.lib.Borrow(bookID, memberID)
+		ln, err = a.lib.BorrowAt(bookID, memberID, at)
 	} else {
-		err = a.lib.Return(bookID, memberID)
+		ln, err = a.lib.ReturnAt(bookID, memberID, at)
 	}
 	if err == nil {
-		a.st.Update(*a.lib.Book(bookID))
-		fmt.Printf("%s ok: book=%d member=%d\n", cmd, bookID, memberID)
+		b, _ := a.lib.Book(bookID)
+		a.st.Update(b)
+		switch {
+		case cmd == "borrow":
+			fmt.Printf("phiếu #%d: %s — mượn %s lúc %s, hạn trả %s (book=%d member=%d)\n",
+				ln.ID, b.Title, ln.BorrowedAt.In(catalog.VN).Format("02/01/2006"),
+				ln.BorrowedAt.In(catalog.VN).Format("15:04"), ln.DueAt.In(catalog.VN).Format("02/01/2006"), bookID, memberID)
+		case ln.ID != 0:
+			days := catalog.LateDays(ln.DueAt, at)
+			fmt.Printf("trả phiếu #%d (%s) ngày %s: trễ %d ngày, phí %d đ\n",
+				ln.ID, b.Title, at.In(catalog.VN).Format("02/01/2006"), days, catalog.ReturnFee(ln.DueAt, at))
+		default:
+			fmt.Printf("đã trả: %s (không có phiếu mở của bạn đọc %d)\n", b.Title, memberID)
+		}
 		return
 	}
 	err = fmt.Errorf("cli: %w", err)
@@ -130,5 +154,29 @@ func (a *app) loan(cmd string, bookID, memberID int) {
 	}
 	if le, ok := errors.AsType[*catalog.LoanError](err); ok {
 		fmt.Printf("thao tác %s sách %d thất bại (%v)\n", le.Op, le.BookID, err)
+	}
+}
+
+// overdue liệt kê phiếu chưa trả đã quá hạn tính đến now.
+func (a *app) overdue(now time.Time) {
+	list := a.lib.Overdue(now)
+	if len(list) == 0 {
+		fmt.Println("không có phiếu quá hạn")
+	}
+	for _, ln := range list {
+		days := catalog.LateDays(ln.DueAt, now)
+		fmt.Printf("phiếu #%d: %s, bạn đọc %d, hạn %s, trễ %d ngày, phí tạm tính %d đ\n",
+			ln.ID, a.lib.Title(ln.BookID), ln.MemberID, ln.DueAt.In(catalog.VN).Format("02/01/2006"),
+			days, catalog.LateFee(days))
+	}
+}
+
+// remindCheck (Bài 3): log các phiếu chưa trả có hạn trong 48 giờ tới.
+func (a *app) remindCheck(now time.Time) {
+	for _, ln := range a.lib.Loans() {
+		if !ln.IsReturned() && remind.DueSoon(ln.DueAt, now, 48*time.Hour) {
+			slog.Info("sắp đến hạn", "loan", ln.ID, "book", a.lib.Title(ln.BookID),
+				"member", ln.MemberID, "due", ln.DueAt.In(catalog.VN).Format("02/01/2006 15:04"))
+		}
 	}
 }

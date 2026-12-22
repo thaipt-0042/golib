@@ -2,30 +2,74 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/thaipt-0042/golib/internal/catalog"
+	"github.com/thaipt-0042/golib/internal/remind"
 	"github.com/thaipt-0042/golib/internal/store"
 )
 
 func main() {
-	if len(os.Args) > 1 && runOnce(os.Args[1], os.Args[2:]) {
+	// Log dạng time=... level=INFO msg=... ra stderr (Bài 11).
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+
+	fs := flag.NewFlagSet("golib", flag.ExitOnError)
+	remindEvery := fs.String("remind-every", "", "chu kỳ nhắc hạn, ví dụ 2s, 1h (rỗng = tắt)")
+	fs.Parse(os.Args[1:])
+	if fs.NArg() > 0 && runOnce(fs.Arg(0), fs.Args()[1:]) {
 		return
 	}
+
 	a, err := loadApp(filepath.Join(dataDir, "books.csv"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nạp catalog:", err)
 		os.Exit(1)
 	}
-	fmt.Println("GoLib v0.10")
-	sc := bufio.NewScanner(os.Stdin)
+	// Ctrl+C huỷ ctx: vòng nhắc hạn dừng, menu lưu dữ liệu rồi thoát.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if *remindEvery != "" {
+		every, err := time.ParseDuration(*remindEvery)
+		if err != nil || every <= 0 {
+			fmt.Fprintln(os.Stderr, "--remind-every không hợp lệ:", *remindEvery)
+			os.Exit(2)
+		}
+		go remind.Loop(ctx, every, a.remindCheck)
+	}
+
+	fmt.Println("GoLib v0.11")
+	lines := make(chan string)
+	go func() { // đọc stdin ở goroutine riêng để select được với ctx
+		defer close(lines)
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
 loop:
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
+	for {
+		var line string
+		select {
+		case <-ctx.Done():
+			fmt.Println("\nnhận Ctrl+C: dừng nhắc hạn")
+			break loop
+		case l, ok := <-lines:
+			if !ok {
+				break loop // hết input
+			}
+			line = l
+		}
+		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
 		}
@@ -45,26 +89,53 @@ loop:
 				fmt.Println("lỗi nhập:", err)
 			}
 		case "borrow", "return":
-			bookID, memberID, err := parseIDs(args)
+			at, rest, err := takeDate(args)
+			if err != nil {
+				fmt.Println("ngày không hợp lệ:", err) // không thay đổi dữ liệu
+				break
+			}
+			bookID, memberID, err := parseIDs(rest)
 			if err != nil {
 				fmt.Println(err)
 				break
 			}
-			a.loan(cmd, bookID, memberID)
+			a.loan(cmd, bookID, memberID, at)
+		case "overdue":
+			a.overdue(time.Now())
 		case "quit":
 			break loop
 		default:
 			fmt.Printf("lệnh không hợp lệ: %q\n", cmd)
 		}
 	}
-	if err := sc.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "lỗi đọc:", err)
-	}
-	if err := a.save(); err != nil { // lưu khi thoát (quit hoặc hết input)
-		fmt.Fprintln(os.Stderr, "lưu catalog:", err)
+	stop()
+	if err := a.save(); err != nil {
+		fmt.Fprintln(os.Stderr, "lưu dữ liệu:", err)
 		os.Exit(1)
 	}
 	fmt.Println("đã lưu", a.path, "- tạm biệt")
+}
+
+// takeDate tách cờ --date YYYY-MM-DD khỏi args; không có cờ thì dùng time.Now().
+func takeDate(args []string) (time.Time, []string, error) {
+	var rest []string
+	at := time.Now()
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--date" {
+			rest = append(rest, args[i])
+			continue
+		}
+		if i+1 >= len(args) {
+			return at, nil, errors.New("thiếu giá trị sau --date")
+		}
+		t, err := time.ParseInLocation(time.DateOnly, args[i+1], catalog.VN)
+		if err != nil {
+			return at, nil, err
+		}
+		at = t
+		i++
+	}
+	return at, rest, nil
 }
 
 // runOnce xử lý lệnh truyền qua đối số (golib init, golib import data/import, ...).
