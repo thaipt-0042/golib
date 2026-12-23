@@ -8,14 +8,18 @@ import (
 	"github.com/thaipt-0042/golib/internal/catalog"
 )
 
-// Kiểm tra lúc biên dịch: *MemoryStore thoả Store.
-var _ Store = (*MemoryStore)(nil)
+// Kiểm tra lúc biên dịch: *MemoryStore thoả cả BookStore (CLI) lẫn Store (HTTP).
+var (
+	_ BookStore = (*MemoryStore)(nil)
+	_ Store     = (*MemoryStore)(nil)
+)
 
 // MemoryStore lưu sách trong map, cấp ID tăng dần.
 type MemoryStore struct {
 	mu     sync.RWMutex // handler HTTP chạy đồng thời
 	books  map[int]catalog.Book
 	nextID int
+	loans  []catalog.Loan // phiếu mượn tạo qua Borrow (HTTP)
 }
 
 // NewMemoryStore tạo kho rỗng, ID bắt đầu từ 1.

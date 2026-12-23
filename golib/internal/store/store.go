@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
@@ -18,14 +19,25 @@ type BookWriter interface {
 	Update(b catalog.Book) bool // false nếu ID không tồn tại
 }
 
-// Store ghép hai interface nhỏ bằng embedding interface.
-type Store interface {
+// BookStore (Store của Bài 7) ghép hai interface nhỏ bằng embedding interface.
+// CLI vẫn dùng BookStore; từ Bài 13 lớp HTTP dùng Store có ctx bên dưới.
+type BookStore interface {
 	BookReader
 	BookWriter
 }
 
-// CountAvailable chỉ biết Store, không biết MemoryStore.
-func CountAvailable(s Store) int {
+// Store là Store của Bài 7 nâng cấp cho HTTP: method nhận ctx, trả error.
+// MemoryStore (Bài 13) và PGStore (Bài 15) cùng cài đặt interface này.
+type Store interface {
+	ListBooks(ctx context.Context) ([]catalog.Book, error)
+	GetBook(ctx context.Context, id int) (catalog.Book, error)
+	AddBook(ctx context.Context, b catalog.Book) (catalog.Book, error)
+	DeleteBook(ctx context.Context, id int) error
+	Borrow(ctx context.Context, bookID, memberID int) (catalog.Loan, error)
+}
+
+// CountAvailable chỉ biết BookStore, không biết MemoryStore.
+func CountAvailable(s BookStore) int {
 	n := 0
 	for _, b := range s.List() {
 		n += b.Available
