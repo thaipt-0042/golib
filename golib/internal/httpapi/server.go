@@ -3,10 +3,8 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -20,15 +18,6 @@ const TrustedOrigin = "https://admin.golib.example"
 func health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	io.WriteString(w, `{"status":"ok"}`) // mặc định 200 OK
-}
-
-// writeJSON: helper dùng chung cho mọi handler.
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status) // header phải đặt TRƯỚC dòng này
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Error("ghi JSON", "err", err)
-	}
 }
 
 // bookJSON là dạng sách trả ra API (chỉ các trường cần cho danh sách).

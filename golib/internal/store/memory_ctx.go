@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"time"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
 )
@@ -27,15 +26,14 @@ func (s *MemoryStore) GetBook(ctx context.Context, id int) (catalog.Book, error)
 func (s *MemoryStore) AddBook(ctx context.Context, b catalog.Book) (catalog.Book, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, old := range s.books {
-		if old.ISBN == b.ISBN {
-			return catalog.Book{}, catalog.ErrDuplicate
-		}
+	if _, dup := s.isbns[b.ISBN]; dup {
+		return catalog.Book{}, catalog.ErrDuplicate
 	}
 	b.ID = s.nextID
 	s.nextID++
 	b.Available = b.Copies
 	s.books[b.ID] = b
+	s.isbns[b.ISBN] = b.ID
 	return b, nil
 }
 
@@ -43,10 +41,12 @@ func (s *MemoryStore) AddBook(ctx context.Context, b catalog.Book) (catalog.Book
 func (s *MemoryStore) DeleteBook(ctx context.Context, id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.books[id]; !ok {
+	b, ok := s.books[id]
+	if !ok {
 		return catalog.ErrNotFound
 	}
 	delete(s.books, id)
+	delete(s.isbns, b.ISBN)
 	return nil
 }
 
@@ -72,7 +72,7 @@ func (s *MemoryStore) Borrow(ctx context.Context, bookID, memberID int) (catalog
 	}
 	b.Available--
 	s.books[bookID] = b
-	now := time.Now()
+	now := Now(ctx)
 	l := catalog.Loan{ID: len(s.loans) + 1, BookID: bookID, MemberID: memberID, BorrowedAt: now, DueAt: catalog.DueDate(now)}
 	s.loans = append(s.loans, l)
 	return l, nil

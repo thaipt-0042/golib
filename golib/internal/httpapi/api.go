@@ -1,12 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -16,14 +16,21 @@ import (
 
 // API giữ Store, logger và bảng API key -> ID bạn đọc.
 type API struct {
-	store store.Store
-	log   *slog.Logger
-	keys  map[string]int
+	store  store.Store
+	log    *slog.Logger
+	keys   map[string]int
+	decode func(w http.ResponseWriter, r *http.Request, dst any) error // v1 hoặc v2
 }
 
-// New tạo API.
+// New tạo API (đọc JSON bằng encoding/json v1).
 func New(s store.Store, log *slog.Logger, keys map[string]int) *API {
-	return &API{store: s, log: log, keys: keys}
+	return &API{store: s, log: log, keys: keys, decode: decodeJSON}
+}
+
+// UseJSONv2 chuyển bộ đọc body sang encoding/json/v2 (Bài 4).
+func (a *API) UseJSONv2() *API {
+	a.decode = decodeJSONv2
+	return a
 }
 
 // DefaultKeys là bảng key dùng trong bài tập.
@@ -37,6 +44,8 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /books/{id}", a.getBook)
 	mux.Handle("POST /books", a.requireKey(http.HandlerFunc(a.createBook)))
 	mux.Handle("POST /loans", a.requireKey(http.HandlerFunc(a.createLoan)))
+	mux.HandleFunc("POST /events", a.postEvent)
+	mux.Handle("POST /books/import", a.requireKey(http.HandlerFunc(a.importBooksHandler)))
 	mux.HandleFunc("GET /debug/panic", func(w http.ResponseWriter, r *http.Request) { panic("boom") })
 	mux.Handle("/admin/", http.StripPrefix("/admin", a.adminRoutes()))
 	return Chain(mux, a.logging, a.recoverer)
@@ -67,13 +76,11 @@ func (a *API) ChiRoutes() http.Handler {
 		r.Use(a.requireKey) // chỉ nhóm này cần API key
 		r.Post("/books", a.createBook)
 		r.Post("/loans", a.createLoan)
+		r.Post("/books/import", a.importBooksHandler)
 	})
+	r.Post("/events", a.postEvent)
 	r.Mount("/admin", http.StripPrefix("/admin", a.adminRoutes()))
 	return r
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
@@ -113,12 +120,16 @@ func (a *API) getBook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createBook(w http.ResponseWriter, r *http.Request) {
-	var in catalog.Book
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON không hợp lệ")
+	var in createBookReq
+	if err := a.decode(w, r, &in); err != nil {
+		writeErr(w, err) // apiError -> status của nó, khác -> 500
 		return
 	}
-	b, err := a.store.AddBook(r.Context(), in)
+	if errs := in.validate(); len(errs) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody{Error: "dữ liệu không hợp lệ", Fields: errs})
+		return
+	}
+	b, err := a.store.AddBook(r.Context(), in.toBook())
 	switch {
 	case errors.Is(err, catalog.ErrDuplicate):
 		writeError(w, http.StatusConflict, "trùng ISBN")
@@ -137,13 +148,18 @@ func (a *API) createLoan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		BookID int `json:"book_id"`
+		BookID int   `json:"book_id"`
+		Date   *Date `json:"date,omitempty"` // tuỳ chọn: ngày mượn YYYY-MM-DD
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON không hợp lệ")
+	if err := a.decode(w, r, &in); err != nil {
+		writeErr(w, err)
 		return
 	}
-	loan, err := a.store.Borrow(r.Context(), in.BookID, memberID)
+	ctx := r.Context()
+	if in.Date != nil {
+		ctx = store.WithNow(ctx, time.Time(*in.Date))
+	}
+	loan, err := a.store.Borrow(ctx, in.BookID, memberID)
 	switch {
 	case errors.Is(err, catalog.ErrNotFound):
 		writeError(w, http.StatusNotFound, "không tìm thấy sách")
@@ -152,7 +168,7 @@ func (a *API) createLoan(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "internal error")
 	default:
-		writeJSON(w, http.StatusCreated, loan)
+		writeJSON(w, http.StatusCreated, toLoanJSON(loan))
 	}
 }
 

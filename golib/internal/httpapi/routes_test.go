@@ -48,10 +48,10 @@ func TestRoutes(t *testing.T) {
 		{"path lạ", "GET", "/authors", "", "", 404, "", "", -1, ""},
 		{"405", "DELETE", "/books/1", "", "", 405, "GET, HEAD", "", 405, "GET"},
 		{"HEAD", "HEAD", "/books/1", "", "", 200, "", "", 405, "GET"},
-		{"no key book", "POST", "/books", "", `{"ISBN":"9780000000009"}`, 401, "", "", -1, ""},
-		{"sai key", "POST", "/books", "k-eve", `{"ISBN":"9780000000009"}`, 401, "", "", -1, ""},
-		{"create", "POST", "/books", "k-alice", `{"ISBN":"9780000000009"}`, 201, "", "/books/4", -1, ""},
-		{"trùng ISBN", "POST", "/books", "k-alice", `{"ISBN":"9780000000001"}`, 409, "", "", -1, ""},
+		{"no key book", "POST", "/books", "", `{"isbn":"9780000000009","title":"Rust","copies":1}`, 401, "", "", -1, ""},
+		{"sai key", "POST", "/books", "k-eve", `{"isbn":"9780000000009","title":"Rust","copies":1}`, 401, "", "", -1, ""},
+		{"create", "POST", "/books", "k-alice", `{"isbn":"9780000000009","title":"Rust","copies":1}`, 201, "", "/books/4", -1, ""},
+		{"trùng ISBN", "POST", "/books", "k-alice", `{"isbn":"9780000000001","title":"Go 2","copies":1}`, 409, "", "", -1, ""},
 		{"JSON hỏng", "POST", "/books", "k-alice", `{`, 400, "", "", -1, ""},
 		{"no key loan", "POST", "/loans", "", `{"book_id":1}`, 401, "", "", -1, ""},
 		{"loan", "POST", "/loans", "k-alice", `{"book_id":1}`, 201, "", "", -1, ""},
@@ -76,6 +76,9 @@ func TestRoutes(t *testing.T) {
 					}
 				}
 				req := httptest.NewRequest(tt.method, tt.target, strings.NewReader(tt.body))
+				if tt.body != "" {
+					req.Header.Set("Content-Type", "application/json")
+				}
 				if tt.key != "" {
 					req.Header.Set("X-API-Key", tt.key)
 				}
@@ -118,12 +121,13 @@ func TestLoanLimitAndMemberID(t *testing.T) {
 	post := func(book string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/loans", strings.NewReader(`{"book_id":`+book+`}`))
 		req.Header.Set("X-API-Key", "k-alice")
+		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec
 	}
 	for i, book := range []string{"1", "3", "1"} {
-		if rec := post(book); rec.Code != 201 || !strings.Contains(rec.Body.String(), `"MemberID":1`) {
+		if rec := post(book); rec.Code != 201 || !strings.Contains(rec.Body.String(), `"member_id":1`) {
 			t.Fatalf("lần %d: %d %s", i+1, rec.Code, rec.Body)
 		}
 	}

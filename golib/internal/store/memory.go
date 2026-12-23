@@ -20,11 +20,12 @@ type MemoryStore struct {
 	books  map[int]catalog.Book
 	nextID int
 	loans  []catalog.Loan // phiếu mượn tạo qua Borrow (HTTP)
+	isbns  map[string]int // ISBN -> ID, tra trùng nhanh khi nhập số lượng lớn
 }
 
 // NewMemoryStore tạo kho rỗng, ID bắt đầu từ 1.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{books: map[int]catalog.Book{}, nextID: 1}
+	return &MemoryStore{books: map[int]catalog.Book{}, nextID: 1, isbns: map[string]int{}}
 }
 
 // Add gán ID mới cho sách và lưu lại.
@@ -37,6 +38,7 @@ func (s *MemoryStore) Add(b catalog.Book) int {
 	}
 	s.nextID = max(s.nextID, b.ID+1)
 	s.books[b.ID] = b
+	s.isbns[b.ISBN] = b.ID
 	return b.ID
 }
 
@@ -56,6 +58,7 @@ func (s *MemoryStore) Update(b catalog.Book) bool {
 		return false
 	}
 	s.books[b.ID] = b
+	s.isbns[b.ISBN] = b.ID
 	return true
 }
 
@@ -78,6 +81,7 @@ func (s *MemoryStore) Replace(books []catalog.Book) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.books = map[int]catalog.Book{}
+	s.isbns = map[string]int{}
 	s.nextID = 1
 	for _, b := range books {
 		if b.ID <= 0 {
@@ -85,5 +89,6 @@ func (s *MemoryStore) Replace(books []catalog.Book) {
 		}
 		s.nextID = max(s.nextID, b.ID+1)
 		s.books[b.ID] = b
+		s.isbns[b.ISBN] = b.ID
 	}
 }
