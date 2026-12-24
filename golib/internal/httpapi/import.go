@@ -45,11 +45,15 @@ func (a *API) importBooksHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := http.MaxBytesReader(w, r.Body, maxImport)
-	n, err := importBooks(body, func(b catalog.Book) error {
+	var books []catalog.Book
+	n, err := importBooks(body, func(b catalog.Book) error { // đọc streaming từng phần tử
 		b.ID = 0
-		_, err := a.store.AddBook(r.Context(), b)
-		return err
+		books = append(books, b)
+		return nil
 	})
+	if err == nil {
+		err = a.store.ImportBooks(r.Context(), books) // ghi một transaction
+	}
 	var big *http.MaxBytesError
 	switch {
 	case errors.As(err, &big):

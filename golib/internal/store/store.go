@@ -34,6 +34,12 @@ type Store interface {
 	AddBook(ctx context.Context, b catalog.Book) (catalog.Book, error)
 	DeleteBook(ctx context.Context, id int) error
 	Borrow(ctx context.Context, bookID, memberID int) (catalog.Loan, error)
+	ImportBooks(ctx context.Context, books []catalog.Book) error // tất cả hoặc không gì cả
+}
+
+// Pinger là store có kết nối cần kiểm tra (PGStore); dùng cho GET /health.
+type Pinger interface {
+	Ping(ctx context.Context) error
 }
 
 // CountAvailable chỉ biết BookStore, không biết MemoryStore.

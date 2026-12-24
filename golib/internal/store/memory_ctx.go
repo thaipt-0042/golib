@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/thaipt-0042/golib/internal/catalog"
@@ -85,4 +86,25 @@ func (s *MemoryStore) Loans() []catalog.Loan {
 	out := slices.Clone(s.loans)
 	slices.SortFunc(out, func(a, b catalog.Loan) int { return cmp.Compare(a.ID, b.ID) })
 	return out
+}
+
+// ImportBooks thêm nhiều sách: trùng ISBN (với kho hoặc trong lô) thì không thêm sách nào.
+func (s *MemoryStore) ImportBooks(ctx context.Context, books []catalog.Book) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[string]bool{}
+	for i, b := range books {
+		if _, dup := s.isbns[b.ISBN]; dup || seen[b.ISBN] {
+			return fmt.Errorf("sách thứ %d (ISBN %s): %w", i, b.ISBN, catalog.ErrDuplicate)
+		}
+		seen[b.ISBN] = true
+	}
+	for _, b := range books {
+		b.ID = s.nextID
+		s.nextID++
+		b.Available = b.Copies
+		s.books[b.ID] = b
+		s.isbns[b.ISBN] = b.ID
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -83,8 +84,21 @@ func (a *API) ChiRoutes() http.Handler {
 	return r
 }
 
+// health: store có DB (Pinger) thì ping trong 1 giây; DB không phản hồi -> 503.
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	p, ok := a.store.(store.Pinger)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	if err := p.Ping(ctx); err != nil {
+		a.log.Warn("ping db", "err", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "db": "down"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "db": "up"})
 }
 
 func (a *API) listBooks(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +207,8 @@ func (a *API) deleteBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch err := a.store.DeleteBook(r.Context(), id); {
+	case errors.Is(err, store.ErrInUse):
+		writeError(w, http.StatusConflict, "sách còn phiếu mượn")
 	case errors.Is(err, catalog.ErrNotFound):
 		writeError(w, http.StatusNotFound, "không tìm thấy sách")
 	case err != nil:
